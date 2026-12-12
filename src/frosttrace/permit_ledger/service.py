@@ -28,6 +28,27 @@ class PermitLedgerService:
         inserted = self.store.add_after_check(check)
         return {"inserted": inserted, "task": self.store.task(check.task_id)}
 
+    def record_certificate(
+        self,
+        task_id: str,
+        *,
+        certificate_id: str,
+        policy: str,
+        circuit_ids: tuple[str, ...],
+        evaporator_ids: tuple[str, ...],
+        zone_ids: tuple[str, ...],
+    ) -> dict[str, Any]:
+        return self.store.record_certificate(
+            task_id,
+            certificate_id=certificate_id,
+            policy=policy,
+            circuit_ids=circuit_ids,
+            evaporator_ids=evaporator_ids,
+            zone_ids=zone_ids,
+        )
+    def deferred(self, task_id: str) -> list[dict[str, Any]]:
+        return self.store.deferred(task_id)
+
     def task(self, task_id: str) -> dict[str, Any]:
         return self.store.task(task_id)
 

@@ -16,7 +16,7 @@
 | `drift_diagnosis` | 漂移、真实结霜、等待证据分类 | `CLI demo` | `src/frosttrace/drift_diagnosis/` | `tests/test_drift_diagnosis.py` |
 | `defrost_gate` | 单机与成对回路策略预览 | `GET /api/tasks/{id}/release` | `src/frosttrace/defrost_gate/` | `tests/test_defrost_gate.py` |
 | `permit_ledger` | SQLite 报告、任务、领取和后会签 | `POST /api/tasks` | `src/frosttrace/permit_ledger/` | `tests/test_permit_ledger.py` |
-| `release_desk` | 后会签校验与放行准备状态 | `POST /api/tasks/{id}/after-check` | `src/frosttrace/release_desk/` | `tests/test_release_desk.py` |
+| `release_desk` | 后会签校验、回路/库温留置与放行证书 | `POST /api/tasks/{id}/release` | `src/frosttrace/release_desk/` | `tests/test_release_desk.py` |
 | `invariant_replay` | 重排、切批、时间平移与基准 | `CLI fuzz` / `CLI bench` | `src/frosttrace/invariant_replay/` | `tests/test_invariant_replay.py` |
 
 ## 3. 关键边界条件与防错设计
@@ -35,13 +35,14 @@
 - **身份稳定**：探查摘要只由业务身份和选中修订构成，输入顺序与完全重送不改变结果。
 - **维护代一致**：基线与当前配对必须来自同一传感器维护代，混代数据只形成等待项。
 - **证据可复核**：诊断报告、除霜任务和后会签分别保留摘要、版本与业务编号，重启后从 SQLite 读回。
-- **任务范围固定**：任务创建后，蒸发器集合、回路、策略和占用槽位不能被后续报告改写。
-- **部分完成不等于完成**：成对任务只在全部蒸发器都有有效后会签后进入可放行状态。
+- **任务范围固定**：任务创建后，蒸发器集合、回路、策略、库温范围和占用槽位不能被后续报告改写；未入波设备以带原因的 `task_deferred` 留置快照持久化。
+- **部分完成不等于完成**：成对任务只在全部蒸发器都有有效后会签后进入可放行状态；中途保持回路与库温留置，局部结果仅可只读回看。
+- **放行证书可重放**：证书号、策略、回路、蒸发器集合和库温范围固定，重复放行返回同一张证书，重启后状态一致。
 
 ## 5. 当前范围与运行边界
 
 - 纯 Python 3.11 标准库，单进程 SQLite WAL 或内存库，可选单容器部署。
-- 当前主干提供显式策略任务和诊断预览，尚不提供现场默认策略配置。
-- 当前主干保存后会签并判断放行准备状态，最终库温放行证书由二期现场策略接入。
+- 固定现场策略为 `circuit_pair`，正常任务入口自动签发；`coil`/`circuit_pair` 显式预览和显式波次保留。
+- 放行证书由 `release_desk` 在全部后会签合格后写入 SQLite，部分完成的成对任务保持留置。
 - 后续可扩展多回路并发任务、后签更正和策略回滚；这些不能复用已领取任务的旧设备范围。
 

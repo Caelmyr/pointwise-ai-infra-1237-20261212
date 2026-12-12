@@ -7,7 +7,7 @@ from typing import Any
 
 from frosttrace.permit_ledger import AfterCheck, PermitLedgerService
 
-from .contracts import ReleaseAssessment, ReleasePolicyRequired
+from .contracts import ReleaseAssessment, ReleaseCertificate
 from .desk import assess_release, release_zones, validate_after_check
 
 
@@ -54,11 +54,54 @@ class ReleaseDeskService:
         return assess_release(self.ledger.task(task_id), limit_mm=limit_mm)
 
     def release(self, task_id: str) -> dict[str, Any]:
+        """Issue the persistent cold-room release certificate when ready.
+
+        Replaying the release after it has been issued returns the same
+        certificate. A task whose members are still outstanding stays held.
+        """
+        task = self.ledger.task(task_id)
+        if task.get("release") is not None:
+            record = task["release"]
+            certificate = ReleaseCertificate(
+                certificate_id=record["certificate_id"],
+                task_id=task_id,
+                policy=record["policy"],
+                circuit_ids=tuple(record["circuit_ids"]),
+                evaporator_ids=tuple(record["evaporator_ids"]),
+                zone_ids=tuple(record["zone_ids"]),
+                released_at=record["released_at"],
+            )
+            return {
+                "certificate": certificate.as_dict(),
+                "assessment": self.inspect(task_id).as_dict(),
+                "task": task,
+            }
         assessment = self.inspect(task_id)
-        release_zones(self.ledger.task(task_id), assessment)
-        raise ReleasePolicyRequired(
-            "automatic zone release has not been configured for the selected site policy"
+        zones = release_zones(task, assessment)
+        certificate_id = f"release-{task_id}"
+        stored = self.ledger.record_certificate(
+            task_id,
+            certificate_id=certificate_id,
+            policy=task["policy"],
+            circuit_ids=tuple(task["circuit_ids"]),
+            evaporator_ids=tuple(task["evaporator_ids"]),
+            zone_ids=zones,
         )
+        record = stored["release"]
+        certificate = ReleaseCertificate(
+            certificate_id=record["certificate_id"],
+            task_id=task_id,
+            policy=record["policy"],
+            circuit_ids=tuple(record["circuit_ids"]),
+            evaporator_ids=tuple(record["evaporator_ids"]),
+            zone_ids=tuple(record["zone_ids"]),
+            released_at=record["released_at"],
+        )
+        return {
+            "certificate": certificate.as_dict(),
+            "assessment": self.inspect(task_id).as_dict(),
+            "task": stored,
+        }
 
     def pending(self) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []

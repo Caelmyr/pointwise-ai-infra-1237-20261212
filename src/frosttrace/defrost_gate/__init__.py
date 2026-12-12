@@ -2,6 +2,7 @@
 
 from .contracts import GateAssessment, PolicyNotConfigured, PolicyPreview
 from .gate import (
+    AUTOMATIC_POLICY,
     SUPPORTED_POLICIES,
     assess,
     consequences,
@@ -11,6 +12,7 @@ from .gate import (
 from .service import DefrostGateService
 
 __all__ = [
+    "AUTOMATIC_POLICY",
     "DefrostGateService",
     "GateAssessment",
     "PolicyNotConfigured",

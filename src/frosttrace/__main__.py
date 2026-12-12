@@ -44,12 +44,41 @@ def _ingest(database: str, input_path: str, version: int) -> None:
 def _settle(
     database: str,
     report_version: int,
-    policy: str,
+    policy: str | None,
     capacity: int,
 ) -> None:
     app = FrosttraceApp(database)
     try:
         _print(app.issue_task(report_version=report_version, policy=policy, capacity=capacity))
+    finally:
+        app.close()
+
+
+def _preview(
+    database: str,
+    report_version: int,
+    policy: str,
+    capacity: int,
+) -> None:
+    app = FrosttraceApp(database)
+    try:
+        _print(app.preview_policy(report_version=report_version, policy=policy, capacity=capacity))
+    finally:
+        app.close()
+
+
+def _tasks(database: str) -> None:
+    app = FrosttraceApp(database)
+    try:
+        _print({"tasks": app.tasks()})
+    finally:
+        app.close()
+
+
+def _release(database: str, task_id: str) -> None:
+    app = FrosttraceApp(database)
+    try:
+        _print(app.release(task_id))
     finally:
         app.close()
 
@@ -81,7 +110,6 @@ def _after(
                 evidence_id=evidence_id,
             )
         )
-        _print(app.release_state(task_id))
     finally:
         app.close()
 
@@ -105,8 +133,13 @@ def parser() -> argparse.ArgumentParser:
     ingest.add_argument("--version", type=int, default=1)
     settle = commands.add_parser("settle")
     settle.add_argument("--report-version", type=int, required=True)
-    settle.add_argument("--policy", choices=("coil", "circuit_pair"), required=True)
+    settle.add_argument("--policy", choices=("coil", "circuit_pair"), default=None)
     settle.add_argument("--capacity", type=int, default=2)
+    preview = commands.add_parser("preview")
+    preview.add_argument("--report-version", type=int, required=True)
+    preview.add_argument("--policy", choices=("coil", "circuit_pair"), required=True)
+    preview.add_argument("--capacity", type=int, default=2)
+    tasks = commands.add_parser("tasks")
     claim = commands.add_parser("claim")
     claim.add_argument("--task-id", required=True)
     claim.add_argument("--claim-id", required=True)
@@ -116,6 +149,8 @@ def parser() -> argparse.ArgumentParser:
     after.add_argument("--observed", required=True)
     after.add_argument("--reference")
     after.add_argument("--evidence-id", required=True)
+    release = commands.add_parser("release")
+    release.add_argument("--task-id", required=True)
     fuzz = commands.add_parser("fuzz")
     fuzz.add_argument("--trials", type=int, default=100)
     bench = commands.add_parser("bench")
@@ -135,6 +170,10 @@ def run(argv: Sequence[str] | None = None) -> int:
         _ingest(database, args.input, args.version)
     elif args.command == "settle":
         _settle(database, args.report_version, args.policy, args.capacity)
+    elif args.command == "preview":
+        _preview(database, args.report_version, args.policy, args.capacity)
+    elif args.command == "tasks":
+        _tasks(database)
     elif args.command == "claim":
         _claim(database, args.task_id, args.claim_id)
     elif args.command == "after-check":
@@ -146,6 +185,8 @@ def run(argv: Sequence[str] | None = None) -> int:
             args.reference,
             args.evidence_id,
         )
+    elif args.command == "release":
+        _release(database, args.task_id)
     elif args.command == "fuzz":
         _fuzz(args.trials)
     elif args.command == "bench":

@@ -9,6 +9,11 @@ from .contracts import GateAssessment, PolicyNotConfigured, PolicyPreview
 
 SUPPORTED_POLICIES = ("coil", "circuit_pair")
 
+# Fixed site policy selected for this cold-room wave. The normal task entry
+# issues work through this policy automatically; explicit previews for both
+# policies remain available so the duty team can still inspect the trade-off.
+AUTOMATIC_POLICY = "circuit_pair"
+
 
 def _circuit_members(report: DiagnosisReport) -> tuple[tuple[str, tuple[str, ...]], ...]:
     grouped: dict[str, list[str]] = {}

@@ -16,10 +16,13 @@ ROUTES = (
     ("GET", "/routes"),
     ("POST", "/api/diagnose"),
     ("POST", "/api/tasks"),
+    ("GET", "/api/tasks"),
     ("GET", "/api/tasks/{task_id}"),
+    ("POST", "/api/tasks/{task_id}/preview"),
     ("POST", "/api/tasks/{task_id}/claim"),
     ("POST", "/api/tasks/{task_id}/after-check"),
     ("GET", "/api/tasks/{task_id}/release"),
+    ("POST", "/api/tasks/{task_id}/release"),
 )
 
 
@@ -58,6 +61,9 @@ class FrosttraceHandler(BaseHTTPRequestHandler):
             if parts == ["routes"]:
                 self._send(HTTPStatus.OK, {"routes": [{"method": m, "path": p} for m, p in ROUTES]})
                 return
+            if parts == ["api", "tasks"]:
+                self._send(HTTPStatus.OK, {"tasks": self.app.tasks()})
+                return
             if len(parts) == 3 and parts[:2] == ["api", "tasks"]:
                 self._send(HTTPStatus.OK, self.app.task(parts[2]))
                 return
@@ -81,10 +87,18 @@ class FrosttraceHandler(BaseHTTPRequestHandler):
             if parts == ["api", "tasks"]:
                 task = self.app.issue_task(
                     report_version=int(body["report_version"]),
-                    policy=str(body["policy"]),
+                    policy=body.get("policy"),
                     capacity=int(body.get("capacity", 2)),
                 )
                 self._send(HTTPStatus.CREATED, task)
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "preview":
+                preview = self.app.preview_policy(
+                    report_version=int(body["report_version"]),
+                    policy=str(body["policy"]),
+                    capacity=int(body.get("capacity", 2)),
+                )
+                self._send(HTTPStatus.OK, preview)
                 return
             if len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "claim":
                 receipt = self.app.claim(parts[2], str(body["claim_id"]))
@@ -98,6 +112,10 @@ class FrosttraceHandler(BaseHTTPRequestHandler):
                     reference_mm=body.get("reference_mm"),
                     evidence_id=str(body["evidence_id"]),
                 )
+                self._send(HTTPStatus.CREATED, result)
+                return
+            if len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "release":
+                result = self.app.release(parts[2])
                 self._send(HTTPStatus.CREATED, result)
                 return
             self._send(HTTPStatus.NOT_FOUND, {"error": "not_found"})

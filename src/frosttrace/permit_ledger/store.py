@@ -35,6 +35,17 @@ CREATE TABLE IF NOT EXISTS tasks (
     created_at TEXT NOT NULL,
     FOREIGN KEY(report_version) REFERENCES reports(version)
 );
+CREATE TABLE IF NOT EXISTS task_deferred (
+    task_id TEXT NOT NULL,
+    evaporator_id TEXT NOT NULL,
+    zone_id TEXT NOT NULL,
+    circuit_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY(task_id, evaporator_id),
+    FOREIGN KEY(task_id) REFERENCES tasks(task_id)
+);
 CREATE TABLE IF NOT EXISTS claims (
     claim_id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL UNIQUE,
@@ -54,11 +65,58 @@ CREATE TABLE IF NOT EXISTS after_checks (
 );
 CREATE TABLE IF NOT EXISTS releases (
     task_id TEXT PRIMARY KEY,
+    certificate_id TEXT,
+    policy TEXT,
+    circuit_ids TEXT,
+    evaporator_ids TEXT,
     zone_ids TEXT NOT NULL,
     released_at TEXT NOT NULL,
     FOREIGN KEY(task_id) REFERENCES tasks(task_id)
 );
 """
+
+
+def _column_names(connection: sqlite3.Connection, table: str) -> set[str]:
+    return {row["name"] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _migrate(connection: sqlite3.Connection) -> None:
+    """Upgrade databases created by earlier workbench versions in place."""
+    if _column_names(connection, "releases") != {
+        "task_id",
+        "certificate_id",
+        "policy",
+        "circuit_ids",
+        "evaporator_ids",
+        "zone_ids",
+        "released_at",
+    }:
+        connection.execute("ALTER TABLE releases RENAME TO releases_legacy")
+        connection.execute(
+            """
+            CREATE TABLE releases (
+                task_id TEXT PRIMARY KEY,
+                certificate_id TEXT,
+                policy TEXT,
+                circuit_ids TEXT,
+                evaporator_ids TEXT,
+                zone_ids TEXT NOT NULL,
+                released_at TEXT NOT NULL,
+                FOREIGN KEY(task_id) REFERENCES tasks(task_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO releases(
+                task_id, certificate_id, policy, circuit_ids,
+                evaporator_ids, zone_ids, released_at
+            )
+            SELECT task_id, NULL, NULL, NULL, NULL, zone_ids, released_at
+            FROM releases_legacy
+            """
+        )
+        connection.execute("DROP TABLE releases_legacy")
 
 
 def _now() -> str:
@@ -84,6 +142,8 @@ class PermitStore:
             self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA foreign_keys=ON")
         self.connection.executescript(SCHEMA)
+        with self.connection:
+            _migrate(self.connection)
         self.connection.commit()
 
     def close(self) -> None:
@@ -128,6 +188,9 @@ class PermitStore:
                     prior["report_digest"] == draft.report_digest
                     and prior["policy"] == draft.policy
                     and json.loads(prior["evaporator_ids"]) == list(draft.evaporator_ids)
+                    and json.loads(prior["circuit_ids"]) == list(draft.circuit_ids)
+                    and json.loads(prior["zone_ids"]) == list(draft.zone_ids)
+                    and prior["slots"] == draft.slots
                 )
                 if not same:
                     raise LedgerConflict("task id already names another obligation")
@@ -151,7 +214,36 @@ class PermitStore:
                     _now(),
                 ),
             )
+            for position, item in enumerate(draft.deferred):
+                self.connection.execute(
+                    """
+                    INSERT INTO task_deferred(
+                        task_id, evaporator_id, zone_id, circuit_id,
+                        reason, detail, position
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        draft.task_id,
+                        item.evaporator_id,
+                        item.zone_id,
+                        item.circuit_id,
+                        item.reason,
+                        item.detail,
+                        position,
+                    ),
+                )
         return self.task(draft.task_id)
+
+    @_locked
+    def deferred(self, task_id: str) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            """
+            SELECT evaporator_id, zone_id, circuit_id, reason, detail
+            FROM task_deferred WHERE task_id = ? ORDER BY position
+            """,
+            (task_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     @_locked
     def task(self, task_id: str) -> dict[str, Any]:
@@ -164,8 +256,20 @@ class PermitStore:
         claim = self.connection.execute("SELECT claim_id, claimed_at FROM claims WHERE task_id = ?", (task_id,)).fetchone()
         task["claim"] = None if claim is None else dict(claim)
         task["after_checks"] = self.after_checks(task_id)
-        release = self.connection.execute("SELECT zone_ids, released_at FROM releases WHERE task_id = ?", (task_id,)).fetchone()
+        task["deferred"] = self.deferred(task_id)
+        release = self.connection.execute(
+            """
+            SELECT certificate_id, policy, circuit_ids, evaporator_ids,
+                   zone_ids, released_at
+            FROM releases WHERE task_id = ?
+            """,
+            (task_id,),
+        ).fetchone()
         task["release"] = None if release is None else {
+            "certificate_id": release["certificate_id"],
+            "policy": release["policy"],
+            "circuit_ids": json.loads(release["circuit_ids"]) if release["circuit_ids"] else [],
+            "evaporator_ids": json.loads(release["evaporator_ids"]) if release["evaporator_ids"] else [],
             "zone_ids": json.loads(release["zone_ids"]),
             "released_at": release["released_at"],
         }
@@ -245,9 +349,20 @@ class PermitStore:
         ]
 
     @_locked
-    def record_release(self, task_id: str, zone_ids: tuple[str, ...]) -> dict[str, Any]:
+    def record_certificate(
+        self,
+        task_id: str,
+        *,
+        certificate_id: str,
+        policy: str,
+        circuit_ids: tuple[str, ...],
+        evaporator_ids: tuple[str, ...],
+        zone_ids: tuple[str, ...],
+    ) -> dict[str, Any]:
         with self.connection:
-            task = self.connection.execute("SELECT zone_ids FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
+            task = self.connection.execute(
+                "SELECT zone_ids FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
             if task is None:
                 raise KeyError(task_id)
             expected = tuple(json.loads(task["zone_ids"]))
@@ -255,8 +370,21 @@ class PermitStore:
                 raise LedgerConflict("release zones do not match task")
             stamp = _now()
             self.connection.execute(
-                "INSERT OR IGNORE INTO releases(task_id, zone_ids, released_at) VALUES (?, ?, ?)",
-                (task_id, json.dumps(zone_ids), stamp),
+                """
+                INSERT OR IGNORE INTO releases(
+                    task_id, certificate_id, policy, circuit_ids,
+                    evaporator_ids, zone_ids, released_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    task_id,
+                    certificate_id,
+                    policy,
+                    json.dumps(circuit_ids),
+                    json.dumps(evaporator_ids),
+                    json.dumps(zone_ids),
+                    stamp,
+                ),
             )
         return self.task(task_id)
 

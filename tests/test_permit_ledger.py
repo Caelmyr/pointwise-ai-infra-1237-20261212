@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 
-from frosttrace.permit_ledger import LedgerConflict, PermitStore
+from frosttrace.permit_ledger import DeferredDevice, LedgerConflict, PermitStore
 
 from test_probe_intake import pipeline, task_draft
 
@@ -64,6 +64,72 @@ class TestPermitLedger(unittest.TestCase):
         finally:
             reopened.close()
         self.store = PermitStore(":memory:")
+
+    def test_deferred_devices_persist_with_reasons(self) -> None:
+        draft = replace(
+            task_draft("circuit_pair"),
+            deferred=(
+                DeferredDevice("E1", "Z-E1", "L1", "under_watch", "0.04 mm under threshold"),
+            ),
+        )
+        task = self.store.create_task(draft)
+        self.assertEqual(task["deferred"][0]["evaporator_id"], "E1")
+        self.assertEqual(task["deferred"][0]["reason"], "under_watch")
+        path = self.store.path
+        self.store.close()
+        reopened = PermitStore(path)
+        try:
+            self.assertEqual(
+                reopened.task(draft.task_id)["deferred"][0]["detail"],
+                "0.04 mm under threshold",
+            )
+        finally:
+            reopened.close()
+        self.store = PermitStore(":memory:")
+
+    def test_deferred_member_cannot_overlap_task(self) -> None:
+        with self.assertRaises(ValueError):
+            replace(
+                task_draft(),
+                deferred=(
+                    DeferredDevice("E2", "Z-E2", "L2", "under_watch", "overlap"),
+                ),
+            )
+
+    def test_certificate_is_persisted_and_idempotent(self) -> None:
+        self.store.create_task(task_draft())
+        first = self.store.record_certificate(
+            "task-coil",
+            certificate_id="release-task-coil",
+            policy="coil",
+            circuit_ids=("L2",),
+            evaporator_ids=("E2",),
+            zone_ids=("Z-E2",),
+        )
+        stamp = first["release"]["released_at"]
+        second = self.store.record_certificate(
+            "task-coil",
+            certificate_id="release-task-coil",
+            policy="coil",
+            circuit_ids=("L2",),
+            evaporator_ids=("E2",),
+            zone_ids=("Z-E2",),
+        )
+        self.assertEqual(second["release"]["released_at"], stamp)
+        self.assertEqual(second["release"]["certificate_id"], "release-task-coil")
+        self.assertEqual(second["release"]["evaporator_ids"], ["E2"])
+
+    def test_certificate_rejects_wrong_zones(self) -> None:
+        self.store.create_task(task_draft())
+        with self.assertRaises(LedgerConflict):
+            self.store.record_certificate(
+                "task-coil",
+                certificate_id="release-task-coil",
+                policy="coil",
+                circuit_ids=("L2",),
+                evaporator_ids=("E2",),
+                zone_ids=("Z-OTHER",),
+            )
 
 
 if __name__ == "__main__":

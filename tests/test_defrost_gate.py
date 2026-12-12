@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import unittest
 
-from frosttrace.defrost_gate import DefrostGateService, PolicyNotConfigured, assess
+from frosttrace.defrost_gate import (
+    AUTOMATIC_POLICY,
+    DefrostGateService,
+    PolicyNotConfigured,
+    assess,
+    selected_preview,
+)
 
 from test_probe_intake import pipeline
 
@@ -45,6 +51,21 @@ class TestDefrostGate(unittest.TestCase):
         configured = assess(self.report, automatic_policy="circuit_pair")
         selected = DefrostGateService().configured_preview(configured)
         self.assertEqual(selected.evaporator_ids, ("E2", "E3"))
+
+    def test_fixed_site_policy_is_circuit_pair(self) -> None:
+        self.assertEqual(AUTOMATIC_POLICY, "circuit_pair")
+        configured = assess(self.report, automatic_policy=AUTOMATIC_POLICY)
+        self.assertEqual(
+            DefrostGateService().policy_name(configured), "circuit_pair"
+        )
+        preview = selected_preview(configured)
+        self.assertEqual(preview.evaporator_ids, ("E2", "E3"))
+        self.assertEqual(preview.slots, 2)
+        # The spare coil slot must not be backfilled to the watch partner.
+        self.assertEqual(
+            assess(self.report, automatic_policy="coil").preview("coil").evaporator_ids,
+            ("E2",),
+        )
 
 
 if __name__ == "__main__":

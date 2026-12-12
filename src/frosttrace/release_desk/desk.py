@@ -53,6 +53,27 @@ def accepted_by_evaporator(task: Mapping[str, Any]) -> dict[str, dict[str, Any]]
     return accepted
 
 
+def _local_results(
+    required: tuple[str, ...],
+    accepted: Mapping[str, dict[str, Any]],
+) -> tuple[dict[str, Any], ...]:
+    results: list[dict[str, Any]] = []
+    for evaporator_id in required:
+        check = accepted.get(evaporator_id)
+        if check is None:
+            continue
+        results.append(
+            {
+                "evaporator_id": evaporator_id,
+                "observed_mm": check["observed_mm"],
+                "reference_mm": check["reference_mm"],
+                "evidence_id": check["evidence_id"],
+                "state": "local_after_check_accepted",
+            }
+        )
+    return tuple(results)
+
+
 def assess_release(
     task: Mapping[str, Any],
     *,
@@ -62,6 +83,7 @@ def assess_release(
     accepted = accepted_by_evaporator(task)
     accepted_ids = tuple(item for item in required if item in accepted)
     outstanding = tuple(item for item in required if item not in accepted)
+    local_results = _local_results(required, accepted)
     if task.get("release") is not None:
         return ReleaseAssessment(
             task["task_id"],
@@ -71,8 +93,11 @@ def assess_release(
             (),
             False,
             "released",
-            "release already recorded",
+            "release certificate already recorded",
             limit_mm,
+            (),
+            (),
+            local_results,
         )
     if not accepted_ids:
         state = "awaiting_after_check"
@@ -83,6 +108,13 @@ def assess_release(
     else:
         state = "ready_to_release"
         reason = "all task after-checks accepted"
+    held_circuits: tuple[str, ...] = ()
+    held_zones: tuple[str, ...] = ()
+    if state == "held_after_defrost":
+        # A partially completed pair keeps every member's circuit and zone
+        # on hold; no single member finishing can release the whole task.
+        held_circuits = tuple(sorted(task.get("circuit_ids", ())))
+        held_zones = tuple(sorted(task.get("zone_ids", ())))
     return ReleaseAssessment(
         task["task_id"],
         task["policy"],
@@ -93,6 +125,9 @@ def assess_release(
         state,
         reason,
         limit_mm,
+        held_circuits,
+        held_zones,
+        local_results,
     )
 
 

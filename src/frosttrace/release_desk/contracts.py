@@ -18,6 +18,9 @@ class ReleaseAssessment:
     state: str
     reason: str
     after_limit_mm: Decimal
+    held_circuit_ids: tuple[str, ...] = ()
+    held_zone_ids: tuple[str, ...] = ()
+    local_results: tuple[dict[str, Any], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -30,9 +33,30 @@ class ReleaseAssessment:
             "state": self.state,
             "reason": self.reason,
             "after_limit_mm": str(self.after_limit_mm),
+            "held_circuit_ids": list(self.held_circuit_ids),
+            "held_zone_ids": list(self.held_zone_ids),
+            "local_results": [dict(item) for item in self.local_results],
         }
 
 
-class ReleasePolicyRequired(RuntimeError):
-    """The persistent release action is not configured in the baseline."""
+@dataclass(frozen=True, slots=True)
+class ReleaseCertificate:
+    certificate_id: str
+    task_id: str
+    policy: str
+    circuit_ids: tuple[str, ...]
+    evaporator_ids: tuple[str, ...]
+    zone_ids: tuple[str, ...]
+    released_at: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "certificate_id": self.certificate_id,
+            "task_id": self.task_id,
+            "policy": self.policy,
+            "circuit_ids": list(self.circuit_ids),
+            "evaporator_ids": list(self.evaporator_ids),
+            "zone_ids": list(self.zone_ids),
+            "released_at": self.released_at,
+        }
 
