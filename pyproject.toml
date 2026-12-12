@@ -1,0 +1,6 @@
+[project]
+name = "frosttrace"
+version = "0.1.0"
+description = "Cold-room evaporator frost drift diagnostics"
+requires-python = ">=3.11"
+dependencies = []

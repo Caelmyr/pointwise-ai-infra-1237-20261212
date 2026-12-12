@@ -1,0 +1,7 @@
+services:
+  app:
+    build: .
+    ports:
+      - "24632:24632"
+    environment:
+      PYTHONPATH: /app/src

@@ -1,0 +1,89 @@
+{
+  "readings": [
+    {
+      "reading_id": "E1-baseline",
+      "evaporator_id": "E1",
+      "zone_id": "Z1",
+      "circuit_id": "L1",
+      "sensor_id": "S1",
+      "sensor_generation": 7,
+      "phase": "baseline",
+      "observed_mm": "1.20",
+      "reference_mm": "1.18",
+      "observed_at": "2026-12-12T08:00:00+08:00",
+      "revision": 1,
+      "source": "field"
+    },
+    {
+      "reading_id": "E1-current",
+      "evaporator_id": "E1",
+      "zone_id": "Z1",
+      "circuit_id": "L1",
+      "sensor_id": "S1",
+      "sensor_generation": 7,
+      "phase": "current",
+      "observed_mm": "3.42",
+      "reference_mm": "1.22",
+      "observed_at": "2026-12-12T09:00:00+08:00",
+      "revision": 1,
+      "source": "field"
+    },
+    {
+      "reading_id": "E2-baseline",
+      "evaporator_id": "E2",
+      "zone_id": "Z2",
+      "circuit_id": "L2",
+      "sensor_id": "S2",
+      "sensor_generation": 7,
+      "phase": "baseline",
+      "observed_mm": "1.42",
+      "reference_mm": "1.40",
+      "observed_at": "2026-12-12T08:00:00+08:00",
+      "revision": 1,
+      "source": "field"
+    },
+    {
+      "reading_id": "E2-current",
+      "evaporator_id": "E2",
+      "zone_id": "Z2",
+      "circuit_id": "L2",
+      "sensor_id": "S2",
+      "sensor_generation": 7,
+      "phase": "current",
+      "observed_mm": "3.84",
+      "reference_mm": "3.80",
+      "observed_at": "2026-12-12T09:00:00+08:00",
+      "revision": 1,
+      "source": "field"
+    },
+    {
+      "reading_id": "E3-baseline",
+      "evaporator_id": "E3",
+      "zone_id": "Z3",
+      "circuit_id": "L2",
+      "sensor_id": "S3",
+      "sensor_generation": 7,
+      "phase": "baseline",
+      "observed_mm": "1.30",
+      "reference_mm": "1.30",
+      "observed_at": "2026-12-12T08:00:00+08:00",
+      "revision": 1,
+      "source": "field"
+    },
+    {
+      "reading_id": "E3-current",
+      "evaporator_id": "E3",
+      "zone_id": "Z3",
+      "circuit_id": "L2",
+      "sensor_id": "S3",
+      "sensor_generation": 7,
+      "phase": "current",
+      "observed_mm": "3.15",
+      "reference_mm": "3.15",
+      "observed_at": "2026-12-12T09:00:00+08:00",
+      "revision": 1,
+      "source": "field"
+    }
+  ]
+}
+
